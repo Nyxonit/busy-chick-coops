@@ -34,6 +34,8 @@ Prices are in **cents** (`240000` = $2,400.00).
 ### Per-product payment links
 Each product has `stripe: ''`. Built-to-order items also have `stripeFull: ''` and
 `stripePlan: ''`. Until a link is filled in, the pay button shows a "not connected" placeholder.
+The payment-plan option only appears once every item in the cart has a `stripePlan` link.
+PayPal and Zelle only appear on the payment page once `PAY.paypal` / `PAY.zelle` are filled in.
 
 ## Connecting Stripe (no code)
 

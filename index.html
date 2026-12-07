@@ -305,10 +305,6 @@ textarea.inp{min-height:84px;resize:vertical}
 }
 </style>
 
-<div class="notice">
-  Draft storefront &mdash; <b>payments not connected yet</b>
-</div>
-
 <header class="bar">
   <div class="wrap bar-in">
     <a class="brand" href="#top">
@@ -786,7 +782,7 @@ const lineTotal = l => l.price * l.qty;
 const isBuilt = l => byId(l.id).cat === 'built';
 const nowFor = l => payMode === 'plan' ? Math.round(lineTotal(l) * (1 + (PLAN.markup[planMonths] || 0)) * PLAN.down)
   : (isBuilt(l) && payMode === 'deposit' ? Math.round(lineTotal(l) * byId(l.id).deposit) : lineTotal(l));
-const planEligible = () => sumTotal() >= PLAN.minimum;
+const planEligible = () => sumTotal() >= PLAN.minimum && cart.every(l => byId(l.id).stripePlan);  /* plan needs a down-payment link for every item */
 const sumTotal = () => cart.reduce((n,l) => n + lineTotal(l), 0);
 const sumNow   = () => cart.reduce((n,l) => n + nowFor(l), 0);
 const sumLater = () => sumTotal() - sumNow();
@@ -953,8 +949,8 @@ function renderCart(){
     ${choice}
     ${payMode === 'plan' ? `<p class="hint">Today’s payment goes through any option below. We’ll send you a payment link on the same day each month for the rest, and you can pay it off early any time.</p>` : ''}
     <div class="field"><span class="field-label">Pay with card or app</span>${stripeBlock}</div>
-    <div class="field"><span class="field-label">PayPal</span>${paypalBlock}</div>
-    <div class="field"><span class="field-label">Zelle</span>${zelleBlock}</div>`;
+    ${PAY.paypal ? `<div class="field"><span class="field-label">PayPal</span>${paypalBlock}</div>` : ''}
+    ${PAY.zelle.handle ? `<div class="field"><span class="field-label">Zelle</span>${zelleBlock}</div>` : ''}`;
   foot.innerHTML = '';
 }
 
