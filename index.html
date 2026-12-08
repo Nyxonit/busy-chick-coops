@@ -203,6 +203,7 @@ a{color:inherit}
 /* ---------- footer ---------- */
 .foot{border-top:1px solid var(--line);padding:30px 0 46px;color:var(--muted);font-size:14px}
 .foot-in{display:flex;flex-wrap:wrap;gap:14px 28px;justify-content:space-between}
+.foot a{color:inherit}
 .foot code{font-family:var(--mono);font-size:12px;color:var(--text)}
 
 /* ---------- overlays ---------- */
@@ -347,7 +348,8 @@ textarea.inp{min-height:84px;resize:vertical}
 
 <footer class="foot">
   <div class="wrap foot-in">
-    <span><span id="footName"></span></span>
+    <span>&copy; <span id="footName"></span></span>
+    <span><a id="footMail"></a></span>
   </div>
 </footer>
 
@@ -385,6 +387,7 @@ textarea.inp{min-height:84px;resize:vertical}
    ============================================================ */
 const STORE_NAME = 'Busy Chick Coops';
 const STORE_TAGLINE = 'Built to order';
+const STORE_EMAIL = 'hello@bizzychickcoops.com';   /* shown in the footer; order details are emailed here */
 
 /* ============================================================
    PAYMENTS
@@ -660,6 +663,7 @@ let build = null;                 /* the built-to-order item being configured */
 let step = 'cart';                /* cart | build | ship | pay */
 let payMode = 'full';             /* full | deposit | plan */
 let planMonths = PLAN.months[0];
+let ship = {};                    /* contact + delivery details typed at checkout */
 
 try { const s = localStorage.getItem(KEY); if (s) cart = JSON.parse(s) || []; } catch(e){}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cart)); } catch(e){} };
@@ -672,6 +676,7 @@ function renderBrand(){
   $('#brandMark').textContent = STORE_NAME;
   $('#brandSub').textContent = STORE_TAGLINE;
   $('#footName').textContent = STORE_NAME;
+  $('#footMail').textContent = STORE_EMAIL; $('#footMail').href = 'mailto:' + STORE_EMAIL;
   document.title = STORE_NAME;
 }
 
@@ -780,13 +785,38 @@ function buildHTML(){
 const lineTotal = l => l.price * l.qty;
 const isBuilt = l => byId(l.id).cat === 'built';
 const nowFor = l => payMode === 'plan' ? Math.round(lineTotal(l) * (1 + (PLAN.markup[planMonths] || 0)) * PLAN.down)
-  : (isBuilt(l) && payMode === 'deposit' ? Math.round(lineTotal(l) * byId(l.id).deposit) : lineTotal(l));
+  : (isBuilt(l) && payMode === 'deposit' ? Math.round(payable(l) * byId(l.id).deposit) : payable(l));
+/* The Stripe links charge each product's base price, so add-ons are invoiced separately. */
+const addonAmt = l => isBuilt(l) ? Math.max(0, l.price - byId(l.id).price) * l.qty : 0;
+const payable = l => lineTotal(l) - addonAmt(l);
+const addonsTotal = () => cart.reduce((n,l) => n + addonAmt(l), 0);
 const planEligible = () => sumTotal() >= PLAN.minimum && cart.every(l => byId(l.id).stripePlan);  /* plan needs a down-payment link for every item */
 const sumTotal = () => cart.reduce((n,l) => n + lineTotal(l), 0);
 const sumNow   = () => cart.reduce((n,l) => n + nowFor(l), 0);
 const sumLater = () => sumTotal() - sumNow();
 const itemCount = () => cart.reduce((n,l) => n + l.qty, 0);
 const hasBuilt = () => cart.some(isBuilt);
+
+/* Each order gets a short reference. It goes in the order email and on the Stripe payment, so the two can be matched up. */
+const orderRef = () => ship.ref || (ship.ref = 'BC-' + Date.now().toString(36).toUpperCase().slice(-6));
+const withRef = u => u + (u.includes('?') ? '&' : '?') + 'client_reference_id=' + orderRef()
+  + (/^\S+@\S+\.\S+$/.test(ship.email || '') ? '&prefilled_email=' + encodeURIComponent(ship.email) : '');
+function orderText(){
+  const out = ['Order ' + orderRef(), ''];
+  cart.forEach(l => {
+    out.push(`${l.qty} x ${l.name}${l.opt ? ' (' + l.opt + ')' : ''}: ${money(lineTotal(l))}`);
+    if (l.addons && l.addons.length) out.push('   Add-ons: ' + l.addons.join(', '));
+    if (l.notes) out.push('   Changes: ' + l.notes);
+  });
+  out.push('', 'Order total: ' + money(sumTotal()),
+    'Paying today: ' + money(sumNow()) + (payMode === 'deposit' ? ' (50% deposit)' : payMode === 'plan' ? ' (payment plan)' : ' (in full)'));
+  if (addonsTotal()) out.push('Add-ons to invoice: ' + money(addonsTotal()));
+  out.push('', 'Name: ' + (ship.name || ''), 'Email: ' + (ship.email || ''), 'Phone: ' + (ship.phone || ''),
+    'Address: ' + [ship.street, ship.city, ship.zip].filter(Boolean).join(', '));
+  if (ship.notes) out.push('Site notes: ' + ship.notes);
+  return out.join('\n');
+}
+const orderMail = () => 'mailto:' + STORE_EMAIL + '?subject=' + encodeURIComponent('Order ' + orderRef()) + '&body=' + encodeURIComponent(orderText());
 
 function syncCount(){
   const n = itemCount();
@@ -865,19 +895,19 @@ function renderCart(){
     body.innerHTML = `
       <button class="back" data-step="cart">&larr; Back to cart</button>
       <div class="field"><span class="field-label">Email</span>
-        <input class="inp" type="email" placeholder="you@example.com" autocomplete="email"></div>
+        <input class="inp" data-f="email" value="${esc(ship.email||'')}" type="email" placeholder="you@example.com" autocomplete="email"></div>
       <div class="field"><span class="field-label">Phone</span>
-        <input class="inp" type="tel" placeholder="For delivery scheduling" autocomplete="tel"></div>
+        <input class="inp" data-f="phone" value="${esc(ship.phone||'')}" type="tel" placeholder="For delivery scheduling" autocomplete="tel"></div>
       <div class="field"><span class="field-label">Name</span>
-        <input class="inp" placeholder="Full name" autocomplete="name"></div>
+        <input class="inp" data-f="name" value="${esc(ship.name||'')}" placeholder="Full name" autocomplete="name"></div>
       <div class="field"><span class="field-label">Address</span>
-        <input class="inp" placeholder="Street address" autocomplete="street-address"></div>
+        <input class="inp" data-f="street" value="${esc(ship.street||'')}" placeholder="Street address" autocomplete="street-address"></div>
       <div class="field two">
-        <input class="inp" placeholder="City" autocomplete="address-level2">
-        <input class="inp" placeholder="ZIP" autocomplete="postal-code">
+        <input class="inp" data-f="city" value="${esc(ship.city||'')}" placeholder="City" autocomplete="address-level2">
+        <input class="inp" data-f="zip" value="${esc(ship.zip||'')}" placeholder="ZIP" autocomplete="postal-code">
       </div>
       ${hasBuilt() ? `<div class="field"><span class="field-label">Site notes</span>
-        <textarea class="inp" placeholder="Where on the property it goes, gate width, anything the delivery truck should know."></textarea></div>
+        <textarea class="inp" data-f="notes" placeholder="Where on the property it goes, gate width, anything the delivery truck should know.">${esc(ship.notes||'')}</textarea></div>
       <p class="hint">Structures are set on site within 60 miles. Further out, we’ll quote delivery before the build starts.</p>` : ''}`;
     foot.innerHTML = `<button class="btn" data-step="pay">Continue to payment</button>`;
     return;
@@ -887,20 +917,20 @@ function renderCart(){
   title.textContent = 'Payment';
   if (payMode === 'deposit' && !hasBuilt()) payMode = 'full';
   if (payMode === 'plan' && !planEligible()) payMode = 'full';
-  const depositAmt = cart.reduce((n,l) => n + (isBuilt(l) ? Math.round(lineTotal(l) * byId(l.id).deposit) : lineTotal(l)), 0);
+  const depositAmt = cart.reduce((n,l) => n + (isBuilt(l) ? Math.round(payable(l) * byId(l.id).deposit) : payable(l)), 0);
   const pPrice  = planPrice(sumTotal());
   const downAmt = Math.round(pPrice * PLAN.down);
   const monthly = Math.ceil((pPrice - downAmt) / planMonths);
   const cards = [];
   cards.push(`
       <button class="pc" data-paymode="full" aria-pressed="${payMode==='full'}">
-        <span class="pc-top"><span class="pc-name">Pay in full</span><span class="pc-amt">${money(sumTotal())} today</span></span>
-        <p class="pc-note">Nothing else to pay.</p>
+        <span class="pc-top"><span class="pc-name">Pay in full</span><span class="pc-amt">${money(sumTotal() - addonsTotal())} today</span></span>
+        <p class="pc-note">${addonsTotal() ? 'Add-ons are invoiced separately before the build starts.' : 'Nothing else to pay.'}</p>
       </button>`);
   if (hasBuilt()) cards.push(`
       <button class="pc" data-paymode="deposit" aria-pressed="${payMode==='deposit'}">
         <span class="pc-top"><span class="pc-name">50% deposit</span><span class="pc-amt">${money(depositAmt)} today</span></span>
-        <p class="pc-note"><b>NON-REFUNDABLE.</b> Covers materials so the build can start. The remaining ${money(sumTotal() - depositAmt)} is due when it’s delivered and set.</p>
+        <p class="pc-note"><b>NON-REFUNDABLE.</b> Covers materials so the build can start. The remaining ${money(sumTotal() - addonsTotal() - depositAmt)} is due when it’s delivered and set.</p>
       </button>`);
   if (planEligible()) cards.push(`
       <button class="pc" data-paymode="plan" aria-pressed="${payMode==='plan'}">
@@ -914,7 +944,7 @@ function renderCart(){
   const linkFor = l => { const p = byId(l.id); return payMode === 'plan' ? (p.stripePlan || '') : (isBuilt(l) && payMode === 'full' ? (p.stripeFull || '') : (p.stripe || '')); };
   const allLinked = cart.every(l => linkFor(l));
   const stripeBlock = allLinked
-    ? `<div class="paylist">${cart.map(l => `<a class="btn" href="${esc(linkFor(l))}" target="_blank" rel="noopener">Pay ${money(nowFor(l))} &mdash; ${esc(l.name)}</a>`).join('')}</div>
+    ? `<div class="paylist">${cart.map(l => `<a class="btn" href="${esc(withRef(linkFor(l)))}" target="_blank" rel="noopener">Pay ${money(nowFor(l))} &mdash; ${esc(l.name)}</a>`).join('')}</div>
        <p class="hint">Card, Apple Pay, Google Pay, Cash App Pay, bank transfer, Affirm, Klarna or Afterpay. Opens a secure Stripe page; your details never touch this site.</p>`
     : `<div class="pay">
         <p class="pay-mark">Not connected yet</p>
@@ -942,12 +972,18 @@ function renderCart(){
       ${payMode === 'plan'
         ? `<div><span>${planMonths}-month plan price</span><span>${money(planPrice(sumTotal()))}</span></div>
            <div><span>Then ${planMonths} × monthly</span><span>${money(Math.ceil((planPrice(sumTotal()) - sumNow()) / planMonths))}</span></div>`
-        : (sumLater() ? `<div><span>Due at delivery</span><span>${money(sumLater())}</span></div>` : '')}
+        : ((sumLater() - addonsTotal()) ? `<div><span>Due at delivery</span><span>${money(sumLater() - addonsTotal())}</span></div>` : '')}
+      ${payMode !== 'plan' && addonsTotal() ? `<div><span>Add-ons, invoiced before the build</span><span>${money(addonsTotal())}</span></div>` : ''}
       <div class="total"><span>Due today</span><span>${amt}</span></div>
     </div>
     ${choice}
     ${payMode === 'plan' ? `<p class="hint">Today’s payment goes through any option below. We’ll send you a payment link on the same day each month for the rest, and you can pay it off early any time.</p>` : ''}
-    <div class="field"><span class="field-label">Pay with card or app</span>${stripeBlock}</div>
+    <div class="field"><span class="field-label">1 &middot; Send us your order</span>
+      <a class="btn btn-dark" href="${esc(orderMail())}">Email order ${orderRef()}</a>
+      <p class="hint" style="margin:10px 0 0">Opens your email app with your items, choices and delivery details filled in. Press send so we know what to build and where it goes. No email app? Write to ${esc(STORE_EMAIL)} and quote ${orderRef()}.</p></div>
+    <div class="field"><span class="field-label">2 &middot; Pay with card or app</span>${stripeBlock}
+      ${payMode !== 'plan' && addonsTotal() ? `<p class="hint">Your add-ons (${money(addonsTotal())}) are not part of this payment. We’ll send an invoice for them before the build starts.</p>` : ''}
+      ${cart.some(l => l.qty > 1) ? `<p class="hint">Buying more than one of an item? Set the quantity on the payment page to match your cart.</p>` : ''}</div>
     ${PAY.paypal ? `<div class="field"><span class="field-label">PayPal</span>${paypalBlock}</div>` : ''}
     ${PAY.zelle.handle ? `<div class="field"><span class="field-label">Zelle</span>${zelleBlock}</div>` : ''}`;
   foot.innerHTML = '';
@@ -997,6 +1033,7 @@ document.addEventListener('click', e => {
   const st = t.closest('[data-step]');
   if (st){
     if (st.dataset.step === 'closebuild'){ build = null; step = 'cart'; openProduct(sel.id); return; }
+    if (step === 'ship') document.querySelectorAll('#cartBody [data-f]').forEach(i => { ship[i.dataset.f] = i.value.trim(); });
     step = st.dataset.step; renderCart(); return;
   }
 

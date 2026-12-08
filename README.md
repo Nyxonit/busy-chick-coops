@@ -23,6 +23,7 @@ HTML + CSS + JavaScript in a single page. Open it in a browser and it works.
 | Setting | What it does |
 |---|---|
 | `STORE_NAME`, `STORE_TAGLINE` | Name in the header, footer, and browser tab |
+| `STORE_EMAIL` | Contact address in the footer; checkout emails order details here |
 | `PAY.paypal` | Your PayPal.Me link, e.g. `https://paypal.me/busychickcoops` |
 | `PAY.zelle` | Name + phone/email registered with Zelle |
 | `PLAN` | Down payment %, plan lengths, markup per length, minimum order |
@@ -36,6 +37,20 @@ Each product has `stripe: ''`. Built-to-order items also have `stripeFull: ''` a
 `stripePlan: ''`. Until a link is filled in, the pay button shows a "not connected" placeholder.
 The payment-plan option only appears once every item in the cart has a `stripePlan` link.
 PayPal and Zelle only appear on the payment page once `PAY.paypal` / `PAY.zelle` are filled in.
+
+## How an order reaches you
+
+The page has no server, so checkout has two steps for the buyer:
+
+1. **Email order** — opens their email app with the cart, colour, add-ons, change notes,
+   contact details and delivery address filled in, addressed to `STORE_EMAIL`.
+2. **Pay** — the Stripe link for each item.
+
+Each order gets a short reference such as `BC-EB5QWU`. It is in the email subject and is
+passed to Stripe as `client_reference_id`, so a payment can be matched to its email.
+
+Stripe links charge each product's base price. **Add-ons are not included in the payment**;
+the page tells the buyer they are invoiced separately before the build starts.
 
 ## Connecting Stripe (no code)
 
